@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "gemini-worker": {
+      "command": "node",
+      "args": [
+        "C:/Users/<YourUser>/Documents/GeminiMCP/src/index.js"
+      ],
+      "env": {
+        "GEMINI_BACKEND": "auto",
+        "GEMINI_API_KEY": "PASTE_YOUR_GEMINI_API_KEY_HERE",
+        "GEMINI_DEFAULT_MODEL": "gemini-4-hydrogen",
+        "ALLOWED_ROOTS": "C:\\Users\\<YourUser>\\Documents"
+      }
+    }
+  }
+}
