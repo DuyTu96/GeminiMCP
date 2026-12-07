@@ -1,158 +1,163 @@
-# GeminiMCP — Local MCP Worker Server cho Antigravity
+# GeminiMCP Hub v2.0 — Local Bridge MCP Server
 
-MCP Server cục bộ (Stdio) cho phép **Antigravity** (hoặc bất kỳ MCP client nào) đẩy các tác vụ đọc nhiều file, review code, phân tích kiến trúc, hoặc viết nháp sang **Gemini API** (Google AI Studio) hoặc **Gemini CLI** chính thức — giúp tiết kiệm context và hạn mức của phiên làm việc chính.
+**Local Bridge MCP Hub** chạy chuẩn **Streamable HTTP** (và hỗ trợ cả **Stdio**), cho phép **Gemini Web** (chế độ *Developer Mode → Connect to an MCP server*), **ChatGPT**, **Claude Web**, cũng như **Antigravity / Claude Code** kết nối trực tiếp về máy tính chứa project của bạn.
+
+Mục tiêu: bạn ra lệnh và phân tích trực tiếp trên **Gemini Web** (dùng hạn mức gói Web/Ultra); khi cần đọc code, sửa file, tra cứu skill, gọi MCP khác trên máy hay chạy lệnh/nhờ agent dưới máy (`agy` / `claude`), Web sẽ gọi thẳng về **GeminiMCP Hub** trên máy bạn.
+
+```text
+  Gemini Web / ChatGPT / Claude Web (ra lệnh & suy luận bằng hạn mức Web)
+             │
+             ▼  HTTPS (ngrok / Cloudflare Tunnel)
+  ┌────────────────────────────────────────────────────────────────┐
+  │          GeminiMCP Hub (http://127.0.0.1:3333/mcp)             │
+  │  • Xác thực: Bearer Token / X-MCP-Token / Secret URL Path      │
+  │  • Workspace: list_dir, read_file, search_text, write/edit     │
+  │  • Bridge: list_skills, read_skill, downstream MCP servers     │
+  │  • Execution: run_command, delegate_local_agent (agy/claude)   │
+  └──────────────────────────────┬─────────────────────────────────┘
+                                 │
+          ┌──────────────────────┴──────────────────────┐
+          ▼                                             ▼
+  Thư mục Project trên máy                 Antigravity / Claude Code
+  (giới hạn trong ALLOWED_ROOTS)           (cũng có thể trỏ vào Hub)
+```
 
 ---
 
 ## Hướng dẫn dành cho AI Agent khi cài đặt tự động
 
-> **LƯU Ý CHO AI AGENT:** Khi người dùng yêu cầu bạn cài đặt hoặc cấu hình source `GeminiMCP` này, hãy thực hiện đầy đủ các bước dưới đây và **BẮT BUỘC hỏi xác nhận người dùng** các lựa chọn sau trước khi ghi file cấu hình:
+> **LƯU Ý CHO AI AGENT:** Khi người dùng yêu cầu cài đặt repo này, hãy làm đúng quy trình và **hỏi xác nhận người dùng** trước khi lưu cấu hình:
 >
-> 1. **Phạm vi áp dụng Rule tự động gọi `gemini-worker`:**
->    Hỏi rõ người dùng muốn Antigravity **tự động gọi `gemini-worker`** theo phạm vi nào:
->    - **Tất cả mọi project (Global):** thêm mục Rule mẫu (ở phần *Cấu hình tự động gọi `gemini-worker`* bên dưới) vào `~/.gemini/config/GEMINI.md` (Windows: `C:\Users\<User>\.gemini\config\GEMINI.md`).
->    - **Chỉ riêng project hiện tại (Workspace):** thêm mục Rule mẫu vào `<project_root>/GEMINI.md` (nếu đã có file thì nối thêm vào cuối, không ghi đè mất nội dung cũ).
->    - **Không cài Rule tự động:** chỉ gọi `gemini-worker` khi người dùng chủ động nhắc trong chat.
-> 2. **Phạm vi thư mục được phép đọc (`ALLOWED_ROOTS`) & Model mặc định:**
->    - Hỏi người dùng muốn giới hạn `ALLOWED_ROOTS` ở thư mục chứa các project nào (ngăn cách bằng `;` trên Windows hoặc `:` trên macOS/Linux).
->    - Model mặc định hiện là `gemini-4-hydrogen` (có thể hỏi người dùng giữ nguyên hay đổi sang dòng `flash` nhanh hơn).
-> 3. **Bảo mật API Key:**
->    - Chạy `npm install` trong thư mục `GeminiMCP`, tạo sẵn `.env` từ `.env.example` (chừa trống `GEMINI_API_KEY=`), đăng ký `gemini-worker` vào `~/.gemini/config/mcp_config.json` (không để `GEMINI_API_KEY` rỗng trong `mcp_config.json` nếu key nằm trong `.env`).
->    - Nhắc người dùng **tự dán `GEMINI_API_KEY` vào file `.env`** (không yêu cầu gửi API key lên khung chat).
-> 4. **Kiểm tra sau cài đặt:**
->    Chạy `npm test` trong thư mục `GeminiMCP`, sau đó nhắc người dùng reload MCP Servers trong Antigravity (**Additional Options (...) > MCP Servers**).
+> 1. **Phạm vi thư mục (`ALLOWED_ROOTS`):** Hỏi người dùng muốn cho phép Hub truy cập những thư mục project nào (ngăn cách bằng `;` trên Windows hoặc `:` trên macOS/Linux).
+> 2. **Quyền thao tác (Feature Toggles trong `.env`):** Hỏi người dùng muốn bật hay tắt:
+>    - `ENABLE_WRITE_TOOLS` (tạo/sửa file)
+>    - `ENABLE_SHELL_TOOLS` (chạy lệnh terminal)
+>    - `ENABLE_LOCAL_AGENT` (gọi `agy` / `claude` / `codex` / `gemini` CLI dưới máy)
+>    - `ENABLE_MCP_BRIDGE` (gọi tiếp các MCP server khác trong `mcp_config.json`)
+> 3. **Bảo mật khi mở ra Internet (ngrok / Cloudflare Tunnel):**
+>    - Luôn tạo sẵn `MCP_AUTH_TOKEN` ngẫu nhiên mạnh hoặc `MCP_SECRET_PATH` trong `.env` trước khi mở tunnel.
+>    - Không bao giờ đưa `.env` hoặc token thật lên Git hay in ra tài liệu public.
+> 4. **Nếu cũng nối vào Antigravity/Claude Code:** Hỏi người dùng muốn thêm Rule tự động gọi Hub cho **tất cả project (Global: `~/.gemini/config/GEMINI.md`)**, **chỉ riêng project hiện tại (`<project>/GEMINI.md`)**, hay **chỉ dùng trên Web / gọi thủ công**.
+> 5. **Kiểm tra sau cài đặt:** Chạy `npm install` và `npm test` để xác nhận toàn bộ HTTP MCP + kiểm tra bảo mật **PASS**.
 
 ---
 
-## Tính năng & Danh sách Tool
+## Danh sách 12 Tool được cung cấp
 
-1. **`gemini_ask`**
-   - Gửi prompt tới Gemini worker, có thể đính kèm danh sách `files` cục bộ để worker tự đọc file trên máy (Antigravity không cần tự nạp hết file vào context chính).
-2. **`gemini_review_files`**
-   - Quét cả thư mục (lọc theo đuôi file, bỏ qua `node_modules`, `.git`, binary) hoặc danh sách file cụ thể để review, tìm bug, tóm tắt kiến trúc.
-3. **`gemini_agent_task`**
-   - Worker đọc-chỉ (read-only) nhiều bước: tự gọi `list_dir`, `search_text`, `read_file` trong `workspaceDir` để nghiên cứu codebase và trả về báo cáo / kế hoạch sửa đổi hoàn chỉnh.
-4. **`gemini_status`**
-   - Kiểm tra cấu hình hiện tại, trạng thái sẵn sàng của Gemini API Key / Gemini CLI và danh sách model khuyến nghị.
-5. **`gemini_usage_stats`**
-   - Xem thống kê số request, số token (`prompt`, `cached`, `output`, `total`) và tỷ lệ **cache hit (%)** của phiên chạy hiện tại.
+### 1. Tổng quan hệ thống
+- **`hub_status`**: Kiểm tra `ALLOWED_ROOTS`, các quyền đang bật/tắt, danh sách agent CLI đã cài (`agy`, `claude`, `codex`, `gemini`), số lượng skill và danh sách MCP server khác trên máy.
 
-### Cơ chế an toàn tích hợp
-- Mặc định luôn **chặn đọc các file nhạy cảm** (`.env*`, `*.pem`, `*.key`, `id_rsa`, `credentials*.json`, ...).
-- Hỗ trợ `ALLOWED_ROOTS` để giới hạn thư mục được phép truy cập và chặn path traversal (`..`).
-- Chỉ cấp quyền **đọc (read-only)** cho worker để tránh sửa nhầm mã nguồn ngoài ý muốn.
+### 2. Đọc & tìm kiếm code
+- **`list_dir`**: Liệt kê cây thư mục (tự bỏ qua `node_modules`, `.git`, file nhạy cảm).
+- **`read_file`**: Đọc file text theo dòng (`startLine`, `maxLines`), tự chặn file nhị phân và file nhạy cảm (`.env*`, `*.key`, `*.pem`, ...).
+- **`search_text`**: Tìm chuỗi hoặc regex trong toàn bộ project.
+
+### 3. Tạo & chỉnh sửa code trực tiếp
+- **`write_file`**: Tạo mới, ghi đè hoặc nối thêm nội dung file trong `ALLOWED_ROOTS`.
+- **`edit_file`**: Sửa chính xác đoạn text (`target` → `replacement`) trong file đang có.
+
+### 4. Cầu nối Skills & MCP khác trên máy
+- **`list_skills`**: Quét các `SKILL.md` cục bộ (từ workspace `.agents/skills`, global `~/.gemini/config/skills`, plugins).
+- **`read_skill`**: Đọc nội dung `SKILL.md` (hoặc file tài liệu tham khảo bên trong skill đó).
+- **`list_downstream_mcps`**: Liệt kê các MCP server khác đã cấu hình trong `~/.gemini/config/mcp_config.json` (tự động bỏ qua chính mình để tránh vòng lặp) và xem schema tool của từng server.
+- **`call_downstream_mcp`**: Gọi trực tiếp một tool bất kỳ trên MCP server khác đang cài trên máy.
+
+### 5. Chạy lệnh & gọi Agent dưới máy
+- **`run_command`**: Chạy lệnh PowerShell (Windows) / sh (macOS, Linux) trong thư mục project cho phép (có timeout và bộ lọc chặn lệnh phá hoại cơ bản).
+- **`delegate_local_agent`**: Đẩy tác vụ phức tạp xuống agent CLI trên máy (`agy` — Antigravity CLI, `claude` — Claude Code, `codex`, `gemini`) theo chế độ `plan` (chỉ đọc), `accept-edits`, hoặc `auto`.
 
 ---
 
-## Cách thiết lập
+## Cách cài đặt & chạy
 
-### Bước 1: Cài thư viện
+### Bước 1: Cài thư viện & cấu hình `.env`
 ```powershell
 cd C:\Users\<YourUser>\Documents\GeminiMCP
 npm install
+copy .env.example .env
 ```
 
-### Bước 2: Chọn Backend
+Mở file `.env` và cấu hình tối thiểu:
+```env
+HOST=127.0.0.1
+PORT=3333
 
-#### Cách A: Dùng Gemini API Key (Khuyên dùng — nhanh, ổn định & đầy đủ tính năng nhất)
-1. Lấy API key tại: https://aistudio.google.com/apikey
-2. Copy `.env.example` thành `.env` trong thư mục `GeminiMCP` và điền key:
-   ```env
-   GEMINI_BACKEND=api
-   GEMINI_API_KEY=AIza...
-   GEMINI_DEFAULT_MODEL=gemini-4-hydrogen
-   ALLOWED_ROOTS=C:\Users\<YourUser>\Documents
-   ```
+# Nên đặt 1 trong 2 (hoặc cả 2) trước khi mở Tunnel ra Internet:
+MCP_AUTH_TOKEN=dat-mot-chuoi-bi-mat-dai-tai-day
+MCP_SECRET_PATH=
 
-#### Cách B: Dùng Gemini CLI (Tùy chọn)
-> **Lưu ý:** Google đã ngừng hỗ trợ đăng nhập tài khoản cá nhân (*Gemini Code Assist for individuals*) trên `gemini-cli`, nên CLI hiện cũng cần xác thực bằng **Gemini API Key** hoặc **Vertex AI**. Với người dùng cá nhân, **Cách A** gọi trực tiếp API sẽ nhanh hơn và không cần cài `gemini-cli`.
+# Giới hạn thư mục project được phép truy cập
+ALLOWED_ROOTS=C:\Users\<YourUser>\Documents
 
-Nếu vẫn muốn chạy qua CLI (ví dụ với Vertex AI):
+# Bật/tắt từng nhóm quyền (true | false)
+ENABLE_WRITE_TOOLS=true
+ENABLE_SHELL_TOOLS=true
+ENABLE_LOCAL_AGENT=true
+ENABLE_MCP_BRIDGE=true
+```
+
+*(Server tự đọc lại `.env` nóng cho mỗi request, nên đổi quyền hoặc `ALLOWED_ROOTS` không cần khởi động lại.)*
+
+### Bước 2: Chạy kiểm thử (Smoke Test)
 ```powershell
-npm install -g @google/gemini-cli
+npm test
 ```
-và đặt `GEMINI_BACKEND=cli` trong `.env` / `mcp_config.json`.
+
+### Bước 3: Khởi động Hub (Streamable HTTP)
+```powershell
+npm start
+```
+Server sẽ lắng nghe tại `http://127.0.0.1:3333/mcp` (hoặc `/mcp/<MCP_SECRET_PATH>` nếu đặt `MCP_SECRET_PATH`) và healthcheck tại `http://127.0.0.1:3333/health`.
 
 ---
 
-## Bước 3: Kết nối vào Antigravity
+## Kết nối với Gemini Web (`gemini.google.com`)
 
-Mở file cấu hình MCP toàn cục của Antigravity tại:
-- Windows: `C:\Users\<User>\.gemini\config\mcp_config.json`
-- macOS / Linux: `~/.gemini/config/mcp_config.json`
+### 1. Mở đường hầm HTTPS về cổng `3333`
+Chọn **1 trong 2** công cụ:
+- **Dùng ngrok** (có static domain miễn phí, 20.000 req & 1 GB/tháng):
+  ```powershell
+  ngrok http 3333
+  ```
+  *(Hoặc với static domain cố định: `ngrok http --url=<your-domain>.ngrok-free.app 3333`)*
+- **Dùng Cloudflare Tunnel** (miễn phí, không giới hạn 1 GB / 20.000 req):
+  ```powershell
+  cloudflared tunnel --url http://127.0.0.1:3333
+  ```
 
-Thêm mục `"gemini-worker"` vào trong `"mcpServers"` (nhớ giữ nguyên các server khác nếu đã có):
+### 2. Gắn vào Gemini Web
+1. Mở https://gemini.google.com → **Settings** → bật **`</> Developer Mode`**.
+2. Chọn **Connect to an MCP server**.
+3. Điền **MCP Server URL**:
+   - Nếu dùng Header/Bearer Token: `https://<tunnel-domain>/mcp` và cấu hình token trong **Additional settings**.
+   - Nếu client không hỗ trợ custom header: đặt `MCP_SECRET_PATH=<chuoi-bi-mat>` (hoặc truyền `?token=<MCP_AUTH_TOKEN>`) và dán URL tương ứng.
+4. Bấm **Next** để kết nối — kiểm tra danh sách 12 tool hiện trong tab **Tool schemas** của Developer Mode.
 
+> **Mẹo bảo mật:** Luôn giữ `HOST=127.0.0.1`, bật `MCP_AUTH_TOKEN` hoặc `MCP_SECRET_PATH`, giới hạn chặt `ALLOWED_ROOTS`, và **tắt tunnel (`Ctrl+C`) khi không dùng**.
+
+---
+
+## Kết nối thêm với Antigravity / Claude Code (Tùy chọn)
+
+### Qua Streamable HTTP (cùng trỏ vào Hub đang chạy)
+Thêm vào `~/.gemini/config/mcp_config.json` (xem mẫu [mcp_config.snippet.json](mcp_config.snippet.json)):
 ```json
 {
   "mcpServers": {
-    "gemini-worker": {
-      "command": "node",
-      "args": [
-        "C:/Users/<YourUser>/Documents/GeminiMCP/src/index.js"
-      ],
-      "env": {
-        "GEMINI_BACKEND": "api",
-        "ALLOWED_ROOTS": "C:\\Users\\<YourUser>\\Documents"
-      }
+    "gemini-mcp-hub": {
+      "url": "http://127.0.0.1:3333/mcp"
     }
   }
 }
 ```
-*(Nếu lưu `GEMINI_API_KEY` trong file `.env`, không cần khai báo `GEMINI_API_KEY` trong `mcp_config.json`.)*
-
-Sau khi lưu, mở **Additional Options (...) > MCP Servers** trong Antigravity và bấm **Reload / Refresh** (hoặc khởi động lại Antigravity).
-
----
-
-## Chọn & đổi Model Gemini
-
-### Danh sách các model phổ biến (Gemini API)
-
-| Nhóm | Tên model | Phù hợp cho |
-|---|---|---|
-| **Mặc định (Gemini 4)** | `gemini-4-hydrogen` | Suy luận sâu, phân tích kiến trúc, review/debug phức tạp *(thinking sâu nên thời gian phản hồi chậm hơn dòng Flash)* |
-| **Gemini 4 khác** | `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-argon` | Suy luận mạnh, code & phân tích phức tạp |
-| **Cân bằng (Flash)** | `gemini-3.8-flash`, `gemini-3.7-flash`, `gemini-3.6-flash`, `gemini-3.5-flash` | Tốc độ nhanh, chất lượng đọc/review code tốt |
-| **Siêu nhanh / nhẹ** | `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite` | Đọc nhanh, tóm tắt, viết nháp, tối ưu cho free tier |
-| **Dòng Pro** | `gemini-3.1-pro-preview`, `gemini-pro-latest` | Suy luận sâu, tác vụ nhiều bước |
-
-*(Lưu ý: Khả năng gọi từng model phụ thuộc vào gói/hạn mức của API key trên Google AI Studio. Nếu model nào báo lỗi `404` hoặc hết quota, hãy chuyển sang model khác trong bảng trên — ví dụ `gemini-3.5-flash-lite` hoặc `gemini-3.8-flash`.)*
-
-### Cách chọn model khi dùng
-1. **Chọn ngay theo từng lần gọi trong chat (không cần sửa file):**
-   Cả 3 tool `gemini_ask`, `gemini_review_files`, `gemini_agent_task` đều nhận tham số `model`. Ví dụ:
-   - *"Nhờ `gemini-worker` dùng `gemini-3.5-flash-lite` tóm tắt nhanh thư mục `src/`."*
-   - *"Nhờ `gemini-worker` dùng `gemini-4-neon` review lỗi logic trong `physics.py`."*
-2. **Đổi model mặc định lâu dài:**
-   Sửa dòng `GEMINI_DEFAULT_MODEL=...` trong file `.env` (ví dụ `GEMINI_DEFAULT_MODEL=gemini-4-hydrogen`).
-   *(Server tự đọc lại `.env` cho mỗi lần gọi tool — miễn là bạn không ghi cứng `GEMINI_DEFAULT_MODEL` trong `mcp_config.json` — nên chỉ cần lưu `.env` là có hiệu lực ngay, không cần khởi động lại Antigravity.)*
-
----
-
-## Bước 4: Cấu hình tự động gọi `gemini-worker` (Tùy chọn)
-
-Mặc định, Antigravity sẽ chỉ gọi `gemini-worker` khi bạn nhắc. Nếu muốn Antigravity **tự động đẩy các tác vụ đọc/khảo sát nặng sang `gemini-worker`**, thêm đoạn Rule sau vào:
-- **Tất cả mọi project (Global):** `~/.gemini/config/GEMINI.md`
-- **Hoặc chỉ riêng 1 project (Workspace):** `<project_root>/GEMINI.md`
-
-```markdown
-## Gemini Worker MCP Delegation
-
-When the `gemini-worker` MCP server is available, proactively delegate read-heavy or broad exploration tasks to it to conserve primary context and quota:
-
-- **Use `gemini_agent_task`** when exploring an unfamiliar codebase, tracing behavior across 4+ files, investigating complex bugs across modules, or drafting an implementation plan from multiple files.
-- **Use `gemini_review_files`** when reviewing a folder/module, auditing for bugs, or summarizing multiple files at once.
-- **Use `gemini_ask`** (with `files`) when analyzing large specific files or generating rough drafts/summaries without loading full file contents into the main conversation.
-- **Keep direct tools** (`read_file`, `edit_file`, `run_command`) for small targeted lookups (1–3 files), exact code edits, and running builds/tests.
-- Choose model by task complexity: default (`gemini-4-hydrogen`) for deep reasoning/complex debugging, `gemini-3.8-flash` for balanced code review, or `gemini-3.5-flash-lite` for fast reading/summaries.
-```
-
----
-
-## Kiểm tra nhanh (Smoke Test)
-
-```powershell
-cd C:\Users\<YourUser>\Documents\GeminiMCP
-npm test
+### Hoặc qua Stdio (chạy cục bộ không cần mở HTTP)
+```json
+{
+  "mcpServers": {
+    "gemini-mcp-hub": {
+      "command": "node",
+      "args": ["C:/Users/<YourUser>/Documents/GeminiMCP/src/stdio-server.js"]
+    }
+  }
+}
 ```

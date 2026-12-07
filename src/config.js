@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
@@ -8,7 +9,7 @@ const __dirname = path.dirname(__filename);
 export const PROJECT_ROOT = path.resolve(__dirname, "..");
 const ENV_FILE_PATH = path.join(PROJECT_ROOT, ".env");
 
-// Snapshot env vars passed explicitly by the host process (e.g. mcp_config.json)
+// Snapshot explicit host env vars at startup so .env edits hot-reload cleanly
 const INITIAL_PROCESS_ENV = { ...process.env };
 
 function readMergedEnv() {
@@ -21,8 +22,6 @@ function readMergedEnv() {
     fileEnv = {};
   }
 
-  // Non-empty values from host process env take precedence over .env,
-  // while changes in .env hot-reload immediately when not overridden in mcp_config.json
   const merged = { ...fileEnv };
   for (const [key, val] of Object.entries(INITIAL_PROCESS_ENV)) {
     if (val !== undefined && String(val).trim() !== "") {
@@ -37,7 +36,17 @@ function parsePositiveInt(value, fallback) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-function parseRoots(value) {
+function parseBool(value, fallback = false) {
+  if (value === undefined || value === null || String(value).trim() === "") {
+    return fallback;
+  }
+  const normalized = String(value).trim().toLowerCase();
+  if (["1", "true", "yes", "on"].includes(normalized)) return true;
+  if (["0", "false", "no", "off"].includes(normalized)) return false;
+  return fallback;
+}
+
+function parsePathList(value) {
   if (!value || !String(value).trim()) return [];
   const sep = process.platform === "win32" ? ";" : ":";
   return String(value)
@@ -49,21 +58,36 @@ function parseRoots(value) {
 
 export function loadConfig() {
   const env = readMergedEnv();
+  const homeDir = os.homedir();
 
-  const apiKey = (env.GEMINI_API_KEY || env.GOOGLE_API_KEY || "").trim();
+  const defaultMcpConfig = path.join(homeDir, ".gemini", "config", "mcp_config.json");
+  const extraSkillsDirs = parsePathList(env.SKILLS_DIRS);
+  const defaultSkillsDirs = [
+    path.join(homeDir, ".gemini", "config", "skills"),
+    path.join(homeDir, ".gemini", "antigravity", "builtin", "skills"),
+  ];
 
-  const rawBackend = (env.GEMINI_BACKEND || "auto").trim().toLowerCase();
-  const backend = ["auto", "api", "cli"].includes(rawBackend) ? rawBackend : "auto";
+  const secretPath = (env.MCP_SECRET_PATH || "")
+    .trim()
+    .replace(/^\/+|\/+$/g, "");
 
   return {
-    backend,
-    apiKey,
-    defaultModel: (env.GEMINI_DEFAULT_MODEL || "gemini-4-hydrogen").trim(),
-    allowedRoots: parseRoots(env.ALLOWED_ROOTS),
-    maxFileBytes: parsePositiveInt(env.MAX_FILE_BYTES, 200_000),
-    maxTotalBytes: parsePositiveInt(env.MAX_TOTAL_BYTES, 600_000),
-    maxAgentSteps: parsePositiveInt(env.MAX_AGENT_STEPS, 10),
-    cliCommand: (env.GEMINI_CLI_COMMAND || "gemini").trim(),
+    host: (env.HOST || "127.0.0.1").trim(),
+    port: parsePositiveInt(env.PORT, 3333),
+    authToken: (env.MCP_AUTH_TOKEN || "").trim(),
+    secretPath,
+    allowedRoots: parsePathList(env.ALLOWED_ROOTS),
+    enableWriteTools: parseBool(env.ENABLE_WRITE_TOOLS, true),
+    enableShellTools: parseBool(env.ENABLE_SHELL_TOOLS, true),
+    enableLocalAgent: parseBool(env.ENABLE_LOCAL_AGENT, true),
+    enableMcpBridge: parseBool(env.ENABLE_MCP_BRIDGE, true),
+    maxFileBytes: parsePositiveInt(env.MAX_FILE_BYTES, 250_000),
+    maxOutputChars: parsePositiveInt(env.MAX_OUTPUT_CHARS, 30_000),
+    commandTimeoutMs: parsePositiveInt(env.COMMAND_TIMEOUT_MS, 60_000),
+    agentTimeoutMs: parsePositiveInt(env.AGENT_TIMEOUT_MS, 300_000),
+    skillsDirs: [...new Set([...extraSkillsDirs, ...defaultSkillsDirs])],
+    pluginsRoot: path.join(homeDir, ".gemini", "config", "plugins"),
+    downstreamMcpConfig: (env.DOWNSTREAM_MCP_CONFIG || defaultMcpConfig).trim(),
   };
 }
 

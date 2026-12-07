@@ -1,15 +1,16 @@
 {
-  "name": "gemini-mcp-worker",
-  "version": "1.0.0",
-  "description": "Local MCP Server allowing Antigravity (or any MCP client) to delegate heavy reading, analysis, and drafting tasks to Gemini API or Gemini CLI.",
+  "name": "gemini-mcp-hub",
+  "version": "2.0.0",
+  "description": "Local Bridge MCP Hub (Streamable HTTP + Stdio) connecting Gemini Web, ChatGPT, Claude Web, Antigravity, or Claude Code to local projects, skills, downstream MCP servers, shell commands, and local coding agents.",
   "type": "module",
-  "main": "src/index.js",
+  "main": "src/http-server.js",
   "scripts": {
-    "start": "node src/index.js",
+    "start": "node src/http-server.js",
+    "start:http": "node src/http-server.js",
+    "start:stdio": "node src/stdio-server.js",
     "test": "node src/test-smoke.js"
   },
   "dependencies": {
-    "@google/genai": "^1.0.0",
     "@modelcontextprotocol/sdk": "^1.12.0",
     "dotenv": "^16.4.7",
     "zod": "^3.24.2"
